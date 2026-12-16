@@ -8,7 +8,7 @@
 | 源 | 站点 | 版本 | 说明 |
 | --- | --- | --- | --- |
 | Hachiraw | hachiraw.net | 1.2.0 | 日漫 RAW，最新更新 + 34 个题材分类 + 服务端搜索（站点走 Cloudflare 验证） |
-| Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.0.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索（站点走 Cloudflare 验证） |
+| Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.1.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索 + canva2 乱序图自动还原（Cloudflare 验证） |
 | 包子漫画 | bzmgcn（tw 镜像） | 1.1.1 | 题材 × 地区 × 连载状态 组合浏览 |
 | 拷貝漫畫 | manga-copy.com | 1.1.0 | 列表 / 搜索可直接用；章节目录与图片需在「账号 → Cookie 登录」填 Cookie |
 
@@ -75,9 +75,12 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **搜索**：站点搜索是纯前端（打开搜索页会拉 `/mangas_1..18.json` 共约 15–18MB，再用 Fuse 在 `name / alt_names / author` 上匹配），本源用同样的分片在本地做子串匹配，按热度（views）降序、每页 30 条。
   也支持直接粘贴 `soraraw.net / soraraw.com / soraraw.site` 的 `/manga/<slug>`、`/works/<slug>` 及章节链接打开。
 - **详情**：`/manga/<slug>`，数据取自页面 `__NEXT_DATA__` 的 JSON；章节按 `order` 升序、显示为 `1201話` 这类站点原格式，`jump = true` 的站内失效旧章节会自动过滤。
-- **阅读**：章节页 `/manga/<slug>/<name>話`。站点图片有一整套自己的加密链路，本源已用纯 JS 复刻：
+- **阅读（v1.1.0 起含 canva2 乱序图还原，无需登录即可看第 1 话）**：章节页 `/manga/<slug>/<name>話`。站点图片有一整套自己的加密链路，本源已用纯 JS 复刻：
   先请求 `/config.json` 解出图片 API 主机 → 取 `<apiHost>/<漫画id>/<章节id>.json?t=更新时间` 的加密 JSON → 与 `/fuCkYou!!!` 异或得到每页描述 →
   用 `chapter.uuid` 作密钥的 AES-256-CTR 解出每页 token → 拼成 `https://lh{章节id % 4 + 1}.rawcontent.top/c<章节id>/<页>_<图id>.<扩展名>` 直链（`rawcontent.top` 国内可直接访问，无需走 googleusercontent）。
+  **canva2 图还原**：站点大多数章节（包括第 1 话）的源站整页图是「8×8 切块乱序 + 每块随机 0°/180°（方形块 0–90–180–270°）旋转」的，网页端靠 `soraraw.wasm` 在 canvas 上还原。
+  本源把同一算法（`sha256(章节id + SALT)` 派生种子 → mulberry32 洗牌切块与旋转 → 按映射拼回整页）用纯 JS 写进 `onImageLoad` 的 `modifyImage` 脚本（调用 Venera 的 `Image.copyRange / copyAndRotate90 / fillImageAt / fillImageRangeAt`），App 里直接把整页还原后再显示；
+  旧式 `mode = image` 章节（例如部分早期话）原图直出不处理。还原结果会写入 Venera 图片缓存，同一页再次打开不会重复计算。
   `mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片，打开会直接提示。
 - **Cloudflare**：与 Hachiraw 一样站点开着 Cloudflare 挑战（403 + `cf-mitigated: challenge`），首次进入发现页 / 详情页时按提示在 WebView 里过一次盾即可。
 
@@ -103,6 +106,8 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **Hachiraw 详情页章节以站内收录为准**：站点对部分长篇只保留了较新的一部分章节（例如海贼王详情页只列出第 999–1196 话），本源按页面列出的章节解析，不会补全缺失章节。
 - **Hachiraw 需要过一次 Cloudflare 验证**：若请求返回 403（可能被 Cloudflare 拦截），重新打开页面完成 WebView 验证或稍后重试即可。
 - **Soraraw 的搜索是本地匹配**：不做 Fuse 模糊纠错，只匹配 标题 / 别名 / 作者 的子串；每换一个关键词都会重新拉取约 15–18MB 的 `/mangas_*.json`（站点自己开搜索页也会拉这些），首次搜索会慢几秒，命中后同关键词翻页走内存缓存。
+- **Soraraw 第 1 话不需要登录**：站点阅读接口匿名就能拿到全部页（例如「暗殺者一家の養女になりました」第 1 话共 101 页，直链全部 200）。之前「不登录看不了第 1 话」实际是 canva2 乱序切块没还原（或走 googleusercontent 线路被墙）导致页面空白/乱码；v1.1.0 起本源在本地用 `modifyImage` 还原，不再依赖登录或 Google 线路。
+- **Soraraw canva2 每页首次加载会多花一点时间还原**：`modifyImage` 在独立 JS 隔离区跑纯 JS 版 SHA-256 + 切块搬运，页面首次打开要多几百毫秒，之后走 Venera 图片缓存直接显示（若清除图片缓存会重新还原）。
 - **Soraraw 剧透页与失效章节**：`mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片；`jump = true` 的旧章节链接点开 404，本源已从章节目录过滤。
 - **Soraraw 部分题材路由 404**：站点 `/genres.json` 里虽然有 `gakuenseikatsu` / `esuefu` / `josei-manga`，但对应 `/genre/<slug>` 页面是 404，分类里已避开（科幻分类暂缺）。
 - **Soraraw 同样需要过一次 Cloudflare 验证**：第一次打开某个列表 / 详情时可能弹 WebView，完成验证后会自动带上 `cf_clearance`。

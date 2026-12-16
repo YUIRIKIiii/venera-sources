@@ -27,13 +27,17 @@
  *   6) token 里带着图片扩展名代码，拼出源站直链
  *      https://lh{chapterId % 4 + 1}.rawcontent.top/c<chapterId>/<页>_<图id>.<ext>
  *      （rawcontent.top 国内可直接访问；googleusercontent 那条线不再使用）。
+ *   7) canva2 章节的源站图是「乱序 + 随机旋转的 8×8 切块」，站点用 soraraw.wasm
+ *      在 canvas 上还原；本源把该算法（SHA-256 种子 + mulberry32 洗牌/旋转）用纯 JS
+ *      复刻进 onImageLoad 的 modifyImage 脚本（Venera 的 Image API 拼回切块），
+ *      因此 App 里直接看到正常整页，且不依赖登录；旧式 mode=image 章节原图直出不处理。
  *   mode = spoiler 的是剧透/文字页，没有可读图片，会直接提示。
  * - 详情页章节列表里 jump = true 的是站内已失效的旧章节链接（点开 404），已过滤。
  */
 class Soraraw extends ComicSource {
     name = "Soraraw"
     key = "soraraw"
-    version = "1.0.0"
+    version = "1.1.0"
     minAppVersion = "1.6.0"
     // 源更新检测地址（指向源库中本文件的 raw 链接）
     url = "https://raw.githubusercontent.com/YUIRIKIiii/venera-sources/main/soraraw.js"
@@ -497,6 +501,7 @@ class Soraraw extends ComicSource {
             imgs = imgs.slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
 
             // 3) 逐页解出 token，拼 rawcontent.top 源站直链
+            this._epModes[String(chapterId)] = ch.mode || ""
             let host = this.mirrorHost(chapterId)
             let xorKey = "202508055d0db38bae2e86cc41649f90"
             let images = []
@@ -521,14 +526,26 @@ class Soraraw extends ComicSource {
             return { images: images }
         },
 
-        // 图片在 lhN.rawcontent.top，无防盗链，补 Referer 更稳妥
+        // 图片在 lhN.rawcontent.top，无防盗链，补 Referer 更稳妥。
+        // canva2 章节的源图是「乱序+旋转切块」的，Venera 不支持 wasm，
+        // 这里用 modifyImage 脚本把切块按站点同款算法还原（纯 JS 版，见 buildUnscrambleScript）。
         onImageLoad: (url, comicId, epId) => {
-            return {
-                headers: {
-                    "Referer": this.base + "/",
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                },
+            let headers = {
+                "Referer": this.base + "/",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             }
+            let chapterId = ""
+            let m = String(url || "").match(/\/c(\d+)\/\d{3}_\d+\./)
+            if (m) chapterId = m[1]
+            if (!chapterId && epId) {
+                let s = String(epId)
+                let i = s.indexOf("|")
+                if (i > 0) chapterId = s.slice(0, i)
+            }
+            if (chapterId && this._epModes[chapterId] === "canva2") {
+                return { headers: headers, modifyImage: this.buildUnscrambleScript(chapterId) }
+            }
+            return { headers: headers }
         },
 
         onThumbnailLoad: (url) => {
@@ -561,6 +578,157 @@ class Soraraw extends ComicSource {
 
     // 图片 API 主机缓存
     _apiBase = ""
+
+    // 各章节的 mode（onImageLoad 里据此决定是否还原 canva2 乱序切块）
+    _epModes = {}
+
+    /**
+     * canva2 乱序切块还原脚本（供 onImageLoad 的 modifyImage 使用，仅能调用 Venera 的 Image API）。
+     *
+     * 站点前端会把 canva2 的整页 jpg 在 canvas 上用 soraraw.wasm 还原，算法等价于：
+     * - 网格 n = min(8, W, H)，按列/行分摊余数得到每列宽 colW[c] = W/n + (c < W%n)，
+     *   每行高 rowH[r] = H/n + (r < H%n)；瓦片按行优先编号 id = r*n + c。
+     * - 种子：sha256( chapterId + SALT ) 转 hex，拼 ":nxn:" + n + ":" + W + "x" + H 再 sha256，
+     *   取前 4 字节大端作 mulberry32 初始 state。
+     * - 按瓦片尺寸 (宽x高) 先见先分组；每组内用同一 mulberry32 流做 Fisher-Yates 洗牌
+     *   （for l=e..2: swap(u[l-1], u[floor(rand()*l)])），令 p[ids[i]] = ids[u[i]]，
+     *   随后每片再取一个随机数定旋转：方形瓦片 0..3（逆时针 90° 次数），非方形只取 0 或 2（0°/180°）。
+     * - 输出瓦片 t 取输入瓦片 p[t]，按 q[t] 旋转（Venera 的 copyAndRotate90 是顺时针，次数取 (4-q)%4）。
+     */
+    buildUnscrambleScript(chapterId) {
+        let SALT = "6a0248ad1ca4208275aed64d336e81595ecb149422a8e621f70e23b9f01b9c1c"
+        let lines = [
+            "function modifyImage(image) {",
+            '  var SALT = "' + SALT + '";',
+            '  var CID = "' + String(chapterId) + '";',
+            "  var W = image.width, H = image.height;",
+            "  if (!W || !H || W < 2 || H < 2) return image;",
+            "  var n = 8; if (W < n) n = W; if (H < n) n = H;",
+            "",
+            "  function rotr(x, k) { return ((x >>> k) | (x << (32 - k))) >>> 0; }",
+            "  function sha256Bytes(msg) {",
+            "    var K = [",
+            "      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,",
+            "      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,",
+            "      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,",
+            "      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,",
+            "      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,",
+            "      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,",
+            "      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,",
+            "      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2",
+            "    ];",
+            "    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];",
+            "    var l = msg.length;",
+            "    var bytes = [];",
+            "    for (var i = 0; i < l; i++) bytes.push(msg[i] & 255);",
+            "    bytes.push(128);",
+            "    while (bytes.length % 64 !== 56) bytes.push(0);",
+            "    var bitLen = l * 8;",
+            "    var hi = Math.floor(bitLen / 4294967296) >>> 0;",
+            "    var lo = bitLen >>> 0;",
+            "    bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255);",
+            "    bytes.push((lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);",
+            "    var w = new Array(64);",
+            "    for (var off = 0; off < bytes.length; off += 64) {",
+            "      for (var i = 0; i < 16; i++) {",
+            "        w[i] = ((bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3]) >>> 0;",
+            "      }",
+            "      for (var i = 16; i < 64; i++) {",
+            "        var s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;",
+            "        var s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;",
+            "        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;",
+            "      }",
+            "      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];",
+            "      for (var i = 0; i < 64; i++) {",
+            "        var S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;",
+            "        var ch = ((e & f) ^ ((~e) & g)) >>> 0;",
+            "        var t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;",
+            "        var S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;",
+            "        var maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;",
+            "        var t2 = (S0 + maj) >>> 0;",
+            "        h = g; g = f; f = e; e = (d + t1) >>> 0;",
+            "        d = c; c = b; b = a; a = (t1 + t2) >>> 0;",
+            "      }",
+            "      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;",
+            "      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;",
+            "    }",
+            "    var out = [];",
+            "    for (var i = 0; i < 8; i++) {",
+            "      out.push((H[i] >>> 24) & 255, (H[i] >>> 16) & 255, (H[i] >>> 8) & 255, H[i] & 255);",
+            "    }",
+            "    return out;",
+            "  }",
+            "  function asciiBytes(s) { var a = []; for (var i = 0; i < s.length; i++) a.push(s.charCodeAt(i) & 255); return a; }",
+            "  function toHex(bytes) {",
+            '    var hex = "";',
+            '    for (var i = 0; i < bytes.length; i++) hex += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);',
+            "    return hex;",
+            "  }",
+            "",
+            '  var h1 = toHex(sha256Bytes(asciiBytes(CID + SALT)));',
+            '  var d2 = sha256Bytes(asciiBytes(h1 + ":nxn:" + n + ":" + W + "x" + H));',
+            "  var seed = (((d2[0] << 24) | (d2[1] << 16) | (d2[2] << 8) | d2[3]) >>> 0);",
+            "  var state = seed | 0;",
+            "  function rand() {",
+            "    state = (state + 1831565813) | 0;",
+            "    var t = Math.imul(state ^ (state >>> 15), state | 1);",
+            "    t = (t + Math.imul(t ^ (t >>> 7), t | 61)) ^ t;",
+            "    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;",
+            "  }",
+            "",
+            "  // 切块：列宽/行高按余数分摊到前几列/行",
+            "  var colW = [], rowH = [], x0 = [], y0 = [];",
+            "  var acc = 0, c, r;",
+            "  for (c = 0; c < n; c++) { colW.push(Math.floor(W / n) + (c < W % n ? 1 : 0)); x0.push(acc); acc += colW[c]; }",
+            "  acc = 0;",
+            "  for (r = 0; r < n; r++) { rowH.push(Math.floor(H / n) + (r < H % n ? 1 : 0)); y0.push(acc); acc += rowH[r]; }",
+            "  var N = n * n;",
+            "  var groups = {}, order = [];",
+            "  for (r = 0; r < n; r++) {",
+            "    for (c = 0; c < n; c++) {",
+            '      var id = r * n + c, key = colW[c] + "x" + rowH[r];',
+            "      if (!groups[key]) { groups[key] = []; order.push(key); }",
+            "      groups[key].push(id);",
+            "    }",
+            "  }",
+            "  var p = new Array(N), q = new Array(N);",
+            "  for (var gi = 0; gi < order.length; gi++) {",
+            "    var gkey = order[gi], ids = groups[gkey], e = ids.length;",
+            "    var u = []; for (var i = 0; i < e; i++) u.push(i);",
+            "    for (var l = e; l >= 2; l--) {",
+            "      var rr = Math.floor(rand() * l);",
+            "      var tmp = u[l - 1]; u[l - 1] = u[rr]; u[rr] = tmp;",
+            "    }",
+            '    var dims = gkey.split("x"), sq = dims[0] === dims[1];',
+            "    for (var i = 0; i < e; i++) {",
+            "      p[ids[i]] = ids[u[i]];",
+            "      var rv = rand();",
+            "      q[ids[i]] = sq ? Math.floor(rv * 4) : ((rv < 0.5 ? 0 : 1) << 1);",
+            "    }",
+            "  }",
+            "",
+            "  // 输出瓦片 t 取输入瓦片 p[t]，按 q[t] 逆时针旋转（copyAndRotate90 为顺时针，故转 (4-q)%4 次）",
+            "  var out = Image.empty(W, H);",
+            "  for (var t = 0; t < N; t++) {",
+            "    var s = p[t], sc = s % n, sr = Math.floor(s / n);",
+            "    var oc = t % n, or = Math.floor(t / n);",
+            "    var sx = x0[sc], sy = y0[sr], sw = colW[sc], sh = rowH[sr];",
+            "    var ox = x0[oc], oy = y0[or];",
+            "    var rot = q[t] || 0;",
+            "    if (rot === 0) {",
+            "      out.fillImageRangeAt(ox, oy, image, sx, sy, sw, sh);",
+            "    } else {",
+            "      var tile = image.copyRange(sx, sy, sw, sh);",
+            "      var times = (4 - rot) % 4;",
+            "      for (var k = 0; k < times; k++) tile = tile.copyAndRotate90();",
+            "      out.fillImageAt(ox, oy, tile);",
+            "    }",
+            "  }",
+            "  return out;",
+            "}",
+        ]
+        return lines.join("\n")
+    }
 
     async getApiBase() {
         if (this._apiBase) return this._apiBase

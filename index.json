@@ -10,8 +10,8 @@
     "name": "Soraraw",
     "fileName": "soraraw.js",
     "key": "soraraw",
-    "version": "1.0.0",
-    "description": "soraraw.net 日漫RAW源（最新/新追加/热门 + 34 个题材分类 + 本地搜索；Cloudflare 验证，章节图片走 rawcontent.top 源站直链）"
+    "version": "1.1.0",
+    "description": "soraraw.net 日漫RAW源（最新/新追加/热门 + 34 个题材分类 + 本地搜索；Cloudflare 验证，章节图片走 rawcontent.top 源站直链并自动还原 canva2 乱序切块）"
   },
   {
     "name": "包子漫画",
