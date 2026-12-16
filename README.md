@@ -7,7 +7,7 @@
 
 | 源 | 站点 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| Hachiraw | hachiraw.net | 1.2.0 | 日漫 RAW，最新更新 + 34 个题材分类 + 服务端搜索（站点走 Cloudflare 验证） |
+| Hachiraw | hachiraw.net | 1.3.0 | 日漫 RAW，最新 + 人气精选 + 最多浏览 + 34 个题材分类（含排序）+ 服务端搜索 + 账号登录（站点走 Cloudflare 验证） |
 | Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.2.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索 + canva2 乱序图自动还原 + 网页登录（Cloudflare 验证） |
 | 包子漫画 | bzmgcn（tw 镜像） | 1.1.1 | 题材 × 地区 × 连载状态 组合浏览 |
 | 拷貝漫畫 | manga-copy.com | 1.1.0 | 列表 / 搜索可直接用；章节目录与图片需在「账号 → Cookie 登录」填 Cookie |
@@ -34,7 +34,7 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 
 - **发现**页的每个标签 = 源里的 `explore[].title`，App 的 `explore_pages` 设置里存的就是这个字符串，
   加载时按标题遍历所有源取**第一个**匹配的（`explore_page.dart`）。
-  所以本源故意写成「Hachiraw 最新」「包子漫画 最新」：两个源若都叫「最新更新」，
+  所以本源故意写成「Hachiraw 最新 / Hachiraw 人气 / Hachiraw 最多浏览」「包子漫画 最新」：两个源若都叫「最新更新」，
   你在发现页勾选两次，两个标签都会显示同一个源的内容。
   Soraraw 同理写成「Soraraw 最新 / Soraraw 新追加 / Soraraw 热门」。
 - **分类**页的标签 = 源的 `category.title`，同理写成「Hachiraw 分类」「Soraraw 分类」「包子漫画 分类」。
@@ -52,11 +52,20 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 
 > v1.2.0 起站点已从 `hachiraw.win` 迁移到 `hachiraw.net` 并换了整套程序，本源已按新站结构重写。
 
-- **探索**：发现页标签为「Hachiraw 最新」，对应 `/list-manga`（默认按最近更新排序，每页 20 部，翻页 `/list-manga/<页>`），卡片带题材与最新话。
+- **探索**：三个发现页标签：
+  - 「Hachiraw 最新」：`/list-manga`（默认按最近更新排序，每页 20 部，翻页 `/list-manga/<页>`），卡片带题材与最新话；
+  - 「Hachiraw 人气」：首页「人気マンガ」区块的 10 部编辑精选（单页，站内 `hot.php` 链接已 404，所以直接解析首页区块）；
+  - 「Hachiraw 最多浏览」：全站按浏览量排序 `/list-manga?order_by=views`（翻页 `/list-manga/<页>?order_by=views`，共 377 页）。
 - **分类**：把站点 `/genres/<slug>` 下 34 个有内容的题材收拢到「分类」页，标签使用中文（动作 / 冒险 / 奇幻 / 恋爱 / 喜剧 / 校园 …），点进去即为该题材的分页列表（`/genres/<slug>/<页>`）。
+  顶部有「排序」选项：`最新` / `最多浏览` / `A-Z`，对应站点的 `order_by=lastest / views / name`（可叠加到具体题材，如 `/genres/action/2?order_by=views`）。
   （`doujinshi / anime / Manhua / comic` 等 0 作品分类与重复分类已剔除；`Fantasy`、`Shounen`、`Adventure` 等的大小写按站点原样写进 `categoryParams`。）
 - **搜索**：新站服务端搜索可用，直接走 `/list-manga?search=<关键词>`（翻页 `/list-manga/<页>?search=<关键词>`）；
   也支持直接粘贴 `https://hachiraw.net/manga/<slug>` 或章节链接打开。
+- **账号登录（v1.3.0 起）**：站点是 CodeIgniter 会话（`ci_session` Cookie），`/login` 表单 POST 到 `/checkLogin`（字段 `username` 可填用户名或邮箱 + `password`）。
+  入口：源页面 →「账号」→「登录」：
+  - 直接在 Venera 里填账号密码（推荐）：本源向 `/checkLogin` 发 POST 并自动保存返回的会话 Cookie，再用 `/profile` 复核是否登录成功；失败会提示「账号或密码错误」；
+  - 或点「Login with webview」在网页里登录/注册：打开 `/login`（可点右上角 `Sign Up` 去 `/register` 注册），窗口不会自动关；登录成功跳回正常页面时自动判定完成并保存 WebView 的 Cookie / localStorage。
+  - 退出登录时调用站点 `/logout` 销毁服务端会话（不会删 `cf_clearance`，避免又要重新过盾）。
 - **阅读**：章节页为 `/manga/<slug>/chapter-<n>`，图片在 `div.ImageGallery` 的 `img[data-original]`（`cdn.hachiraw.net/uploads/chapters/...`），
   已过滤插在页中的广告图 `https://hachiraw.net/01.png`，并补 `Referer` 请求头。
 - **封面**：列表 / 详情页里的封面走 `i0.wp.com/cdn.kumaraw.com` 图片代理（直接请求会 403），
@@ -112,6 +121,9 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **Hachiraw 换了域名与程序**：旧站 `hachiraw.win` 已失效，旧格式链接 `https://hachiraw.win/manga-xxx/` 不再支持，新格式为 `https://hachiraw.net/manga/<slug>`。
 - **Hachiraw 详情页章节以站内收录为准**：站点对部分长篇只保留了较新的一部分章节（例如海贼王详情页只列出第 999–1196 话），本源按页面列出的章节解析，不会补全缺失章节。
 - **Hachiraw 需要过一次 Cloudflare 验证**：若请求返回 403（可能被 Cloudflare 拦截），重新打开页面完成 WebView 验证或稍后重试即可。
+- **Hachiraw 账号密码登录依赖 Cloudflare 已通过**：直接 POST `/checkLogin` 前，Venera 的会话里需要有站点的 `cf_clearance`；如果还没过盾会收到提示，请先打开一次 Hachiraw 的发现页 / 详情页按提示完成验证再登录，或者改用「Login with webview」（网页窗口里会自己走盾、也能注册新号）。
+- **Hachiraw 网页登录的判定**：登录窗口只有在离开 `/login`、`/register`、`/checkLogin`、`/subcribe` 及 Cloudflare 验证页并回到站内正常页面时才判定成功；若在登录页没登录就点左上角 Logo 回首页，会被当成成功（Venera 只能拿到 URL 与标题，无法读取 Cookie），所以稳妥起见建议用账号密码登录。
+- **Hachiraw 退出登录会销毁服务端会话**：`logout` 调 `/logout` 让服务端会话失效（并保留 `cf_clearance`，避免又要重新过盾）；若站点返回新的 `ci_session`，Venera 的 Cookie 仓库会自动更新。
 - **Soraraw 的搜索是本地匹配**：不做 Fuse 模糊纠错，只匹配 标题 / 别名 / 作者 的子串；每换一个关键词都会重新拉取约 15–18MB 的 `/mangas_*.json`（站点自己开搜索页也会拉这些），首次搜索会慢几秒，命中后同关键词翻页走内存缓存。
 - **Soraraw 第 1 话不需要登录**：站点阅读接口匿名就能拿到全部页（例如「暗殺者一家の養女になりました」第 1 话共 101 页，直链全部 200）。之前「不登录看不了第 1 话」实际是 canva2 乱序切块没还原（或走 googleusercontent 线路被墙）导致页面空白/乱码；v1.1.0 起本源在本地用 `modifyImage` 还原，不再依赖登录或 Google 线路。
 - **Soraraw canva2 每页首次加载会多花一点时间还原**：`modifyImage` 在独立 JS 隔离区跑纯 JS 版 SHA-256 + 切块搬运，页面首次打开要多几百毫秒，之后走 Venera 图片缓存直接显示（若清除图片缓存会重新还原）。

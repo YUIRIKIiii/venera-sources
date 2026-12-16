@@ -3,8 +3,8 @@
     "name": "Hachiraw",
     "fileName": "hachiraw.js",
     "key": "hachiraw",
-    "version": "1.2.0",
-    "description": "hachiraw.net 日漫RAW源（最新更新 + 34 个题材分类 + 服务端搜索；站点有 Cloudflare 验证）"
+    "version": "1.3.0",
+    "description": "hachiraw.net 日漫RAW源（最新更新 + 人气精选 + 最多浏览 + 34 个题材分类/排序 + 服务端搜索 + 账号登录；站点有 Cloudflare 验证）"
   },
   {
     "name": "Soraraw",
