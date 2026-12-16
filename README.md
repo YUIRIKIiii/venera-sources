@@ -7,7 +7,7 @@
 
 | 源 | 站点 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| Hachiraw | hachiraw.win | 1.1.1 | 日漫 RAW，25 个题材分类 + 最新更新 |
+| Hachiraw | hachiraw.net | 1.2.0 | 日漫 RAW，最新更新 + 34 个题材分类 + 服务端搜索（站点走 Cloudflare 验证） |
 | 包子漫画 | bzmgcn（tw 镜像） | 1.1.1 | 题材 × 地区 × 连载状态 组合浏览 |
 | 拷貝漫畫 | manga-copy.com | 1.1.0 | 列表 / 搜索可直接用；章节目录与图片需在「账号 → Cookie 登录」填 Cookie |
 
@@ -48,14 +48,19 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 
 ### Hachiraw
 
-- **探索**：发现页标签为「Hachiraw 最新」，即站点首页的全量更新列表，可分页。
-- **分类**：把站点 `Action / Fantasy / Ecchi / Harem / Adult / Romance …` 等
-  25 个有内容的题材收拢到「分类」页，标签使用中文（动作 / 奇幻 / 色气 / 后宫 /
-  成人 / 恋爱 …），点进去即为该题材的分页列表。
-  （站内 `武侠 / 百合` 两个分类本身没有作品，已剔除，不占位置。）
-- **搜索**：站点服务端搜索已失效，本源改为「按最新列表逐页拉取 + 标题本地匹配」，
-  因此结果只覆盖最近的更新；也支持直接粘贴 `https://hachiraw.win/manga-xxx/` 打开。
-- **阅读**：章节图在 `data-src` 上（含 tiktokcdn 无扩展名链接），已补 `Referer` 绕过防盗链。
+> v1.2.0 起站点已从 `hachiraw.win` 迁移到 `hachiraw.net` 并换了整套程序，本源已按新站结构重写。
+
+- **探索**：发现页标签为「Hachiraw 最新」，对应 `/list-manga`（默认按最近更新排序，每页 20 部，翻页 `/list-manga/<页>`），卡片带题材与最新话。
+- **分类**：把站点 `/genres/<slug>` 下 34 个有内容的题材收拢到「分类」页，标签使用中文（动作 / 冒险 / 奇幻 / 恋爱 / 喜剧 / 校园 …），点进去即为该题材的分页列表（`/genres/<slug>/<页>`）。
+  （`doujinshi / anime / Manhua / comic` 等 0 作品分类与重复分类已剔除；`Fantasy`、`Shounen`、`Adventure` 等的大小写按站点原样写进 `categoryParams`。）
+- **搜索**：新站服务端搜索可用，直接走 `/list-manga?search=<关键词>`（翻页 `/list-manga/<页>?search=<关键词>`）；
+  也支持直接粘贴 `https://hachiraw.net/manga/<slug>` 或章节链接打开。
+- **阅读**：章节页为 `/manga/<slug>/chapter-<n>`，图片在 `div.ImageGallery` 的 `img[data-original]`（`cdn.hachiraw.net/uploads/chapters/...`），
+  已过滤插在页中的广告图 `https://hachiraw.net/01.png`，并补 `Referer` 请求头。
+- **封面**：列表 / 详情页里的封面走 `i0.wp.com/cdn.kumaraw.com` 图片代理（直接请求会 403），
+  本源统一改写为 `https://cdn.hachiraw.net/...` 源站地址。
+- **Cloudflare**：站点开启了 Cloudflare 挑战（403 + `cf-mitigated: challenge`）。
+  Venera 会自动打开 WebView 过一次盾并保存 `cf_clearance`，首次进入发现页 / 详情页时请按提示完成验证即可，之后请求会自动带上 Cookie。
 
 ### 包子漫画
 
@@ -75,7 +80,9 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
   拿简体书名、简介、题材、地区、状态；该接口不可用时回退到页面里的 `og:novel:*` 元信息。
 - **包子漫画不走官方域名**：`cn.` / `www.` 对阅读页启用了 gatekeeper 工作量证明
   （SHA-256 PoW + 浏览器指纹），纯 JS 请求无法通过，因此统一走 tw 镜像。
-- **Hachiraw 没有服务端搜索**，本地匹配仅覆盖最近约 5 页 × 每页 20 部的更新。
+- **Hachiraw 换了域名与程序**：旧站 `hachiraw.win` 已失效，旧格式链接 `https://hachiraw.win/manga-xxx/` 不再支持，新格式为 `https://hachiraw.net/manga/<slug>`。
+- **Hachiraw 详情页章节以站内收录为准**：站点对部分长篇只保留了较新的一部分章节（例如海贼王详情页只列出第 999–1196 话），本源按页面列出的章节解析，不会补全缺失章节。
+- **Hachiraw 需要过一次 Cloudflare 验证**：若请求返回 403（可能被 Cloudflare 拦截），重新打开页面完成 WebView 验证或稍后重试即可。
 - 两个源都要求 App 版本 ≥ 1.6.0（分类页 / `categoryComics` 依赖该版本）。
 
 ## 自定义
@@ -83,7 +90,7 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 源文件就是普通 JS，直接改 `xxx.js` 即可：
 
 - 题材增删：改 `category.parts[0].categories` 与一一对应的 `categoryParams`。
-- Hachiraw 新增题材时，编号即站点 `https://hachiraw.win/category/<编号>/` 里的数字。
+- Hachiraw 新增题材时，把站点 `https://hachiraw.net/genres/<slug>` 里的 slug 填进 `categoryParams`（注意大小写，如 `Fantasy`、`Shounen`），并在 `categories` 对应位置加中文名。
 - 包子漫画的题材参数取自站点 `/classify` 页的 `type=` 值（拼音），
   地区 / 状态取自同页的 `region=`、`state=`。
 - 改完记得同步提升文件内的 `version` 与 `index.json` 中的 `version`，
