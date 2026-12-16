@@ -8,7 +8,7 @@
 | 源 | 站点 | 版本 | 说明 |
 | --- | --- | --- | --- |
 | Hachiraw | hachiraw.net | 1.2.0 | 日漫 RAW，最新更新 + 34 个题材分类 + 服务端搜索（站点走 Cloudflare 验证） |
-| Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.1.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索 + canva2 乱序图自动还原（Cloudflare 验证） |
+| Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.2.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索 + canva2 乱序图自动还原 + 网页登录（Cloudflare 验证） |
 | 包子漫画 | bzmgcn（tw 镜像） | 1.1.1 | 题材 × 地区 × 连载状态 组合浏览 |
 | 拷貝漫畫 | manga-copy.com | 1.1.0 | 列表 / 搜索可直接用；章节目录与图片需在「账号 → Cookie 登录」填 Cookie |
 
@@ -83,6 +83,13 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
   旧式 `mode = image` 章节（例如部分早期话）原图直出不处理。还原结果会写入 Venera 图片缓存，同一页再次打开不会重复计算。
   `mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片，打开会直接提示。
 - **Cloudflare**：与 Hachiraw 一样站点开着 Cloudflare 挑战（403 + `cf-mitigated: challenge`），首次进入发现页 / 详情页时按提示在 WebView 里过一次盾即可。
+- **账号登录（v1.2.0 起）**：站点没有密码表单，只支持 Firebase 的 Google 登录 / 匿名登录。
+  入口：源页面 →「账号」→「登录」→「Login with webview」。窗口打开站点首页后不会自动关：
+  1. 点右上角「ログイン」→ 选 `Googleで続行`（Google 登录）或 `匿名で続行`（匿名）；
+  2. 登录成功后点右上角用户图标 →「マイページ」；
+  3. 页面标题变为「マイページ」时 Venera 判定登录成功，保存 WebView 的 localStorage / Cookie 并关闭窗口。
+  > 不要把打开地址改成 `/profile` 或只按 URL 判断：未登录访问 `/profile` 会先渲染一瞬「マイページ」再跳回首页，窗口会一闪即关（这也是之前“验证跳转太快”的原因）。
+  站点登录态只存在 WebView 的 localStorage（`firebase:authUser:*`），不影响本源匿名抓图（第 1 话及所有章节本来就不需要登录）。
 
 ### 包子漫画
 
@@ -111,6 +118,7 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **Soraraw 剧透页与失效章节**：`mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片；`jump = true` 的旧章节链接点开 404，本源已从章节目录过滤。
 - **Soraraw 部分题材路由 404**：站点 `/genres.json` 里虽然有 `gakuenseikatsu` / `esuefu` / `josei-manga`，但对应 `/genre/<slug>` 页面是 404，分类里已避开（科幻分类暂缺）。
 - **Soraraw 同样需要过一次 Cloudflare 验证**：第一次打开某个列表 / 详情时可能弹 WebView，完成验证后会自动带上 `cf_clearance`。
+- **Soraraw 的网页登录态留在 WebView 里**：站点用 Firebase，登录信息只写在 WebView 的 localStorage 中，不产生 Cookie。Venera 的「退出登录」只清 Venera 这边的登录标记（源码里的 `logout` 是空操作，避免误删 `cf_clearance`）；WebView 里仍保持上次的站点账号，再次点「Login with webview」时只需在首页点用户图标 →「マイページ」即可重新完成。需要换号时要先清掉 App 的 WebView 站点数据（或先在外部浏览器/站点里退出），再走一遍网页登录。
 - 所有源都要求 App 版本 ≥ 1.6.0（分类页 / `categoryComics` 依赖该版本）。
 
 ## 自定义

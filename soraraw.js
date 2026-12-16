@@ -33,11 +33,15 @@
  *      因此 App 里直接看到正常整页，且不依赖登录；旧式 mode=image 章节原图直出不处理。
  *   mode = spoiler 的是剧透/文字页，没有可读图片，会直接提示。
  * - 详情页章节列表里 jump = true 的是站内已失效的旧章节链接（点开 404），已过滤。
+ * - 账号：站点只支持 Firebase 的 Google 登录 / 匿名登录（无密码表单），登录态在
+ *   WebView 的 localStorage 里。源页面 →「账号」→「登录」→「Login with webview」
+ *   打开站点首页；按提示登录后点用户图标 →「マイページ」，标题变为「マイページ」
+ *   时自动完成。窗口在登录完成前不会自动关闭。
  */
 class Soraraw extends ComicSource {
     name = "Soraraw"
     key = "soraraw"
-    version = "1.1.0"
+    version = "1.2.0"
     minAppVersion = "1.6.0"
     // 源更新检测地址（指向源库中本文件的 raw 链接）
     url = "https://raw.githubusercontent.com/YUIRIKIiii/venera-sources/main/soraraw.js"
@@ -351,6 +355,29 @@ class Soraraw extends ComicSource {
             if (!comics || comics.length === 0) return { comics: [], maxPage: 1 }
             let maxPage = Math.max(1, Math.ceil(comics.length / per))
             return { comics: comics.slice((p - 1) * per, p * per), maxPage: maxPage }
+        },
+    }
+
+    // ---------- 账号（网页登录）----------
+    // 站点没有账号密码表单：点网页右上角「ログイン」后只有 Firebase 的
+    // 「Googleで続行」（Google 登录）和「匿名で続行」（匿名登录），登录态写在
+    // WebView 的 localStorage（firebase:authUser:*），不是 Cookie。
+    // Venera 的源页面 →「账号」→「登录」→「Login with webview」会打开下面的地址，
+    // 窗口不会自动关：登录完成后点右上角的用户图标 →「マイページ」，
+    // 页面标题变成「マイページ」时才判定成功（保存 WebView 的 localStorage / Cookie 并关闭）。
+    // 注意：不能把打开地址设成 /profile，也不能只按 URL 含 /profile 或标题出现
+    // 「マイページ」判断——未登录直接打开 /profile 时，站点会先渲染一瞬标题为
+    // 「マイページ」的静态页，约 1~2 秒后才由前端路由跳回首页，那样窗口会一闪即关。
+    account = {
+        loginWithWebview: {
+            url: "https://soraraw.net/",
+            checkStatus: (url, title) => {
+                return String(title || "").trim() === "マイページ"
+            },
+        },
+        logout: () => {
+            // 站点登录态在 WebView 的 localStorage（Firebase），App 侧没有对应 Cookie 可清；
+            // 这里不删 Cookie（否则会把 Cloudflare 的 cf_clearance 一起清掉），只由 App 清登录标记。
         },
     }
 
