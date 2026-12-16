@@ -8,6 +8,7 @@
 | 源 | 站点 | 版本 | 说明 |
 | --- | --- | --- | --- |
 | Hachiraw | hachiraw.net | 1.2.0 | 日漫 RAW，最新更新 + 34 个题材分类 + 服务端搜索（站点走 Cloudflare 验证） |
+| Soraraw | soraraw.net（镜像 soraraw.com / soraraw.site） | 1.0.0 | 日漫 RAW，最新 / 新追加 / 热门 + 34 个题材分类 + 本地搜索（站点走 Cloudflare 验证） |
 | 包子漫画 | bzmgcn（tw 镜像） | 1.1.1 | 题材 × 地区 × 连载状态 组合浏览 |
 | 拷貝漫畫 | manga-copy.com | 1.1.0 | 列表 / 搜索可直接用；章节目录与图片需在「账号 → Cookie 登录」填 Cookie |
 
@@ -25,7 +26,7 @@ https://raw.githubusercontent.com/YUIRIKIiii/venera-sources/main/index.json
 https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 ```
 
-添加后刷新源列表即可看到「Hachiraw」与「包子漫画」。
+添加后刷新源列表即可看到上面列出的所有源（Hachiraw / Soraraw / 包子漫画 / 拷貝漫畫）。
 
 ## 发现页 / 分类页：两个源各自独立
 
@@ -35,7 +36,8 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
   加载时按标题遍历所有源取**第一个**匹配的（`explore_page.dart`）。
   所以本源故意写成「Hachiraw 最新」「包子漫画 最新」：两个源若都叫「最新更新」，
   你在发现页勾选两次，两个标签都会显示同一个源的内容。
-- **分类**页的标签 = 源的 `category.title`，同理写成「Hachiraw 分类」「包子漫画 分类」。
+  Soraraw 同理写成「Soraraw 最新 / Soraraw 新追加 / Soraraw 热门」。
+- **分类**页的标签 = 源的 `category.title`，同理写成「Hachiraw 分类」「Soraraw 分类」「包子漫画 分类」。
 
 在 App 里按需勾选即可，两个源互不影响：
 
@@ -62,6 +64,23 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **Cloudflare**：站点开启了 Cloudflare 挑战（403 + `cf-mitigated: challenge`）。
   Venera 会自动打开 WebView 过一次盾并保存 `cf_clearance`，首次进入发现页 / 详情页时请按提示完成验证即可，之后请求会自动带上 Cookie。
 
+### Soraraw
+
+- **探索**：三个发现页标签：
+  - 「Soraraw 最新」：首页 `/` 的全站更新列表（按最近更新排序，48 部/页，翻页 `/page/<页>`）；
+  - 「Soraraw 新追加」：`/newest` 新收录的漫画（48 部/页）；
+  - 「Soraraw 热门」：`/trending` 的 7 日榜（数据取自 `/top/last7Days.json`，含 18+ 分区，单页）。
+- **分类**：把站点 `/genre/<slug>` 下 34 个常见题材收拢到「分类」页，中文标签（奇幻 / 动作 / 冒险 / 恋爱 / 喜剧 / 校园 …），点进去是 `/genre/<slug>/page/<页>` 分页列表。
+  （站点自己的 `gakuenseikatsu` / `esuefu` / `josei-manga` 三个题材路由返回 404，分类里已换成能打开的 `gakuen` / `josei`，科幻分类暂缺。）
+- **搜索**：站点搜索是纯前端（打开搜索页会拉 `/mangas_1..18.json` 共约 15–18MB，再用 Fuse 在 `name / alt_names / author` 上匹配），本源用同样的分片在本地做子串匹配，按热度（views）降序、每页 30 条。
+  也支持直接粘贴 `soraraw.net / soraraw.com / soraraw.site` 的 `/manga/<slug>`、`/works/<slug>` 及章节链接打开。
+- **详情**：`/manga/<slug>`，数据取自页面 `__NEXT_DATA__` 的 JSON；章节按 `order` 升序、显示为 `1201話` 这类站点原格式，`jump = true` 的站内失效旧章节会自动过滤。
+- **阅读**：章节页 `/manga/<slug>/<name>話`。站点图片有一整套自己的加密链路，本源已用纯 JS 复刻：
+  先请求 `/config.json` 解出图片 API 主机 → 取 `<apiHost>/<漫画id>/<章节id>.json?t=更新时间` 的加密 JSON → 与 `/fuCkYou!!!` 异或得到每页描述 →
+  用 `chapter.uuid` 作密钥的 AES-256-CTR 解出每页 token → 拼成 `https://lh{章节id % 4 + 1}.rawcontent.top/c<章节id>/<页>_<图id>.<扩展名>` 直链（`rawcontent.top` 国内可直接访问，无需走 googleusercontent）。
+  `mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片，打开会直接提示。
+- **Cloudflare**：与 Hachiraw 一样站点开着 Cloudflare 挑战（403 + `cf-mitigated: challenge`），首次进入发现页 / 详情页时按提示在 WebView 里过一次盾即可。
+
 ### 包子漫画
 
 - **探索**：发现页标签为「包子漫画 最新」，原来平铺的 10 个入口全部整合进「分类」。
@@ -83,7 +102,11 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 - **Hachiraw 换了域名与程序**：旧站 `hachiraw.win` 已失效，旧格式链接 `https://hachiraw.win/manga-xxx/` 不再支持，新格式为 `https://hachiraw.net/manga/<slug>`。
 - **Hachiraw 详情页章节以站内收录为准**：站点对部分长篇只保留了较新的一部分章节（例如海贼王详情页只列出第 999–1196 话），本源按页面列出的章节解析，不会补全缺失章节。
 - **Hachiraw 需要过一次 Cloudflare 验证**：若请求返回 403（可能被 Cloudflare 拦截），重新打开页面完成 WebView 验证或稍后重试即可。
-- 两个源都要求 App 版本 ≥ 1.6.0（分类页 / `categoryComics` 依赖该版本）。
+- **Soraraw 的搜索是本地匹配**：不做 Fuse 模糊纠错，只匹配 标题 / 别名 / 作者 的子串；每换一个关键词都会重新拉取约 15–18MB 的 `/mangas_*.json`（站点自己开搜索页也会拉这些），首次搜索会慢几秒，命中后同关键词翻页走内存缓存。
+- **Soraraw 剧透页与失效章节**：`mode = spoiler` 的剧透/文字页（如「1202話ネタバレ」）没有图片；`jump = true` 的旧章节链接点开 404，本源已从章节目录过滤。
+- **Soraraw 部分题材路由 404**：站点 `/genres.json` 里虽然有 `gakuenseikatsu` / `esuefu` / `josei-manga`，但对应 `/genre/<slug>` 页面是 404，分类里已避开（科幻分类暂缺）。
+- **Soraraw 同样需要过一次 Cloudflare 验证**：第一次打开某个列表 / 详情时可能弹 WebView，完成验证后会自动带上 `cf_clearance`。
+- 所有源都要求 App 版本 ≥ 1.6.0（分类页 / `categoryComics` 依赖该版本）。
 
 ## 自定义
 
@@ -91,6 +114,7 @@ https://cdn.jsdelivr.net/gh/YUIRIKIiii/venera-sources@main/index.json
 
 - 题材增删：改 `category.parts[0].categories` 与一一对应的 `categoryParams`。
 - Hachiraw 新增题材时，把站点 `https://hachiraw.net/genres/<slug>` 里的 slug 填进 `categoryParams`（注意大小写，如 `Fantasy`、`Shounen`），并在 `categories` 对应位置加中文名。
+- Soraraw 新增题材时，slug 取自 `https://soraraw.net/genres.json`（`name` 是日文名、`slug` 是路由段），先用 `https://soraraw.net/genre/<slug>` 实测页面能打开再填进 `categoryParams`，并在 `categories` 对应位置加中文名。
 - 包子漫画的题材参数取自站点 `/classify` 页的 `type=` 值（拼音），
   地区 / 状态取自同页的 `region=`、`state=`。
 - 改完记得同步提升文件内的 `version` 与 `index.json` 中的 `version`，
